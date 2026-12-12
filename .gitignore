@@ -1,0 +1,32 @@
+# Claves y secretos: NUNCA subir
+*.keystore
+*.jks
+keystore/
+.env
+.env.*
+*.pem
+*.key
+credentials*
+*secret*
+
+# Herramientas pesadas locales
+packaging/tools/
+packaging/.gradle-home/
+node_modules/
+
+# Salidas de compilación y binarios
+*.apk
+*.aab
+packaging/output/
+packaging/android/app/build/
+packaging/android/build/
+packaging/android/.gradle/
+packaging/android/local.properties
+packaging/android/app/src/main/assets/public/
+
+# Temporales y verificación
+*.log
+*.tmp
+.DS_Store
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*

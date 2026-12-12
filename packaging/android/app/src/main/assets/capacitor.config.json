@@ -1,0 +1,9 @@
+{
+	"appId": "com.patitasco.app",
+	"appName": "Patitas & Co.",
+	"webDir": "www",
+	"plugins": {},
+	"android": {
+		"allowMixedContent": false
+	}
+}

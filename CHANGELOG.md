@@ -1,0 +1,36 @@
+# Changelog
+
+Todas las versiones públicas de Patitas & Co. El juego está en beta (0.x);
+la 1.0.0 será el lanzamiento final. Cada versión lleva su APK de descarga.
+
+## [0.1.0] — 2026-12-12 · Primera beta pública
+
+Primera subida del código a GitHub. Corresponde al juego vivo del 2026-12-12
+(APK interna 1.8, con unas horas de mejoras visuales menores por delante en el
+código web).
+
+**Descarga APK (interna 1.8):**
+https://drive.google.com/file/d/1pv1MI2cRl7NV9g7rxryG-dGO6-2ko9r3/view?usp=drivesdk
+
+### Incluye
+
+- Tienda de mascotas Tycoon 3D táctil para móvil, en español, con pueblo,
+  jardín, clima, ciclo día/noche y estaciones.
+- Catálogo progresivo por niveles (animales y productos), precios que crecen
+  con el nivel y márgenes de venta.
+- Clientes con cola en mostradores, negociación en persona, habituales y VIP.
+- Empleados contratables por roles, caros y poco eficaces al principio,
+  con formación y habilidad.
+- Reseñas y fama: limpieza, tiempo de espera y calidad de atención influyen
+  en las estrellas; la fama alta trae hasta +50 % de clientes y las malas
+  reseñas no reducen el flujo base.
+- Rechazo manual de clientes sin stock (solo el jugador).
+- Logros y retos en una sola sección, misiones diarias, pase de temporada,
+  eventos, feria, minijuegos y álbum de fotos.
+- Tutorial con Don Anselmo, guardado automático, 3 ranuras, modo difícil y
+  respaldo de partida exportable/importable.
+- Aviso de actualización dentro de la app y diagnóstico integrado.
+- Anuncios opcionales con AdMob (banner y recompensados), nunca obligatorios.
+  La publicación de anuncios está limitada hasta vincular la app a Google Play.
+- Empaquetado Android con Capacitor (`com.patitasco.app`), firma fija desde
+  la interna 1.8 para actualizar conservando la partida.

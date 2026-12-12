@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Patitas &amp; Co.</string>
+    <string name="title_activity_main">Patitas &amp; Co.</string>
+    <string name="package_name">com.patitasco.app</string>
+    <string name="custom_url_scheme">com.patitasco.app</string>
+    <!-- ID de aplicación de AdMob de Patitas & Co. (cuenta de Diego).
+         Es el ID de APLICACIÓN (con ~), no el de unidad de anuncio. -->
+    <string name="admob_app_id">ca-app-pub-6481288330226268~2602456372</string>
+</resources>
