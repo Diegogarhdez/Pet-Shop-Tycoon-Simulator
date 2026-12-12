@@ -5,19 +5,20 @@ Empiezas con 250 € y una tiendita: los clientes piden mascotas y productos, re
 stock, contratas empleados, decoras, amplías y haces crecer el negocio día a día,
 sin presión de tiempo en las ventas.
 
-> **Estado: beta.** La numeración pública del proyecto arranca en la **0.1.0**.
-> La APK interna de desarrollo va por otra numeración (1.8 en el momento de la
-> 0.1.0); no hay que confundirlas. La **1.0.0** será el lanzamiento final.
+> **Estado: beta.** La versión pública actual es la **0.2.0**.
+> La APK interna de desarrollo va por otra numeración (1.9 en el momento de la
+> 0.2.0); no hay que confundirlas. La **1.0.0** será el lanzamiento final.
 
 ## Descargar la APK
 
 Cada versión publicada lleva su APK de descarga:
 
+- **v0.2.0 (beta)** — APK interna 1.9:
+  https://drive.google.com/file/d/1qPbKays5QqE3WSRnKUL6EgqHFAVynlEL/view?usp=drivesdk
 - **v0.1.0 (beta)** — APK interna 1.8:
   https://drive.google.com/file/d/1pv1MI2cRl7NV9g7rxryG-dGO6-2ko9r3/view?usp=drivesdk
 
-El código de la 0.1.0 es la exportación del juego vivo del 2026-12-12, unas horas
-por delante de la APK 1.8 (mejoras visuales menores); el resto coincide.
+El código de cada versión es la exportación del juego vivo en su fecha.
 Instala cada APK encima de la anterior, sin desinstalar, para conservar tu partida
 (desde la interna 1.8 la firma es fija y la actualización conserva los datos).
 

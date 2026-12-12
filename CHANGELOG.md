@@ -3,6 +3,29 @@
 Todas las versiones públicas de Patitas & Co. El juego está en beta (0.x);
 la 1.0.0 será el lanzamiento final. Cada versión lleva su APK de descarga.
 
+## [0.2.0] — 2026-12-12 · Cierre sin clientes nuevos y pueblo más grande
+
+Segunda beta pública. Corresponde al juego vivo del 2026-12-12 (APK interna
+1.9).
+
+**Descarga APK (interna 1.9):**
+https://drive.google.com/file/d/1qPbKays5QqE3WSRnKUL6EgqHFAVynlEL/view?usp=drivesdk
+
+Instálala encima de la anterior, sin desinstalar, para conservar tu partida.
+
+### Novedades
+
+- **Hora de cierre**: a las 21:00 dejan de entrar clientes nuevos; los que ya
+  están dentro terminan su compra con normalidad y el día se sigue cerrando
+  solo con el botón «Cerrar día», sin presión de tiempo.
+- **Zona de la fuente despejada**: sin decoración nueva en la parte de la
+  fuente, para que respire.
+- **Pueblo más grande**: segundo anillo urbano alrededor de la tienda, con
+  4 avenidas, 22 casas nuevas, aceras, pasos de cebra, farolas, árboles y
+  coches.
+- Mejoras visuales y de ambiente acumuladas de las pasadas por horas desde
+  la 0.1.0.
+
 ## [0.1.0] — 2026-12-12 · Primera beta pública
 
 Primera subida del código a GitHub. Corresponde al juego vivo del 2026-12-12

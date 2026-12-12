@@ -2947,7 +2947,7 @@ document.addEventListener("DOMContentLoaded", function(){
       <span class="time" id="dayClock">09:00</span>
       <button class="btn-end" id="btnEndDay" type="button">Cerrar día</button>
     </div>
-    <div class="hint" id="dayHint">🕊️ Sin prisas: la tienda está abierta y los clientes esperan todo lo que necesites, nadie se marcha por esperar. El día solo se cierra cuando tú tocas «Cerrar día». El horario de la tienda es de 09:00 a 21:00, pero el reloj ya no te echa: aprende, juega a los minijuegos y atiende a tu ritmo.</div>
+    <div class="hint" id="dayHint">🕊️ Sin prisas: la tienda está abierta y los clientes esperan todo lo que necesites, nadie se marcha por esperar. El día solo se cierra cuando tú tocas «Cerrar día». El horario de la tienda es de 09:00 a 21:00: a las 21:00 dejan de entrar clientes nuevos y solo terminan los que ya están dentro, pero el reloj no te echa: aprende, juega a los minijuegos y atiende a tu ritmo hasta que pulses «Cerrar día».</div>
   </div>
 
   <!-- Satisfaction bars: always visible, one per store, each kept up by one kind of employee -->
@@ -3930,7 +3930,7 @@ document.addEventListener("DOMContentLoaded", function(){
 (function(){
 "use strict";
 
-/* ============ VERSIÓN DE LA APP Y AVISO DE ACTUALIZACIÓN (v1.8) ============
+/* ============ VERSIÓN DE LA APP Y AVISO DE ACTUALIZACIÓN (v1.9) ============
    Constante única de versión: el legal y Partidas la enseñan desde
    aquí (span.js-app-version) y el aviso de actualización compara
    APP_VERSION_CODE con el del archivo patitas-version.json del Drive
@@ -3939,8 +3939,8 @@ document.addEventListener("DOMContentLoaded", function(){
    avisa sola y se instala encima, sin desinstalar, conservando la
    partida. En la web nunca se consulta ni se avisa: la web siempre
    está al día. */
-var APP_VERSION = "1.8";
-var APP_VERSION_CODE = 9;
+var APP_VERSION = "1.9";
+var APP_VERSION_CODE = 10;
 var UPDATE_JSON_URL = "https://drive.usercontent.google.com/download?id=1tnklUcQCbKzmDu90qTSEUs8p55tVdMYm&export=download";
 try{
   var verSpans = document.querySelectorAll(".js-app-version");
@@ -5832,7 +5832,7 @@ function specStockOk(o, st){
   return (st.stock[it.id] || 0) >= o.qty;
 }
 function maybeSpawnSpecialOffer(){
-  if(!S.dayOpen) return;
+  if(!admitsNewCustomersNow()) return; /* tras las 21:00 tampoco llegan ofertas de encargo nuevas */
   if(!Array.isArray(S.specialOrders)) S.specialOrders = [];
   var open = 0, active = 0;
   S.specialOrders.forEach(function(o){
@@ -5926,6 +5926,7 @@ function deliverSpecialById(id){ if(deliverSpecial(id, false)) renderAll(); }
    la marca arrived hace que cada encargo avise una sola vez */
 function specArriveCheck(){
   if(!S.dayOpen || !Array.isArray(S.specialOrders)) return;
+  if(closingTimeReachedAt(visualHour())) return; /* quien no vino antes de las 21:00 ya no entra hoy: su encargo se resuelve al cerrar el día, como siempre */
   var changed = false;
   S.specialOrders.slice().forEach(function(o){
     if(o.status !== "accepted" || o.arrived || o.dueDay > S.day) return;
@@ -8024,6 +8025,7 @@ function servicePoint(st, kind){
   return kind === "vet" ? {x:10.5, z:5.7} : {x:5.0, z:5.0};
 }
 function spawnServiceVisit(st){
+  if(!admitsNewCustomersNow()) return false; /* hora de cierre: no entran visitas de servicio nuevas */
   if(!st.serviceVisits) st.serviceVisits = [];
   if(st.serviceVisits.length >= SERVICE_MAX_AT_ONCE) return false;
   if(!serviceEligible(st)) return false;
@@ -8217,18 +8219,68 @@ function freshStore(zoneId, name){
     records: {bestDayIncome: 0, bestDayNum: 0, bestDaySales: 0, bestDayServed: 0, biggestOrder: 0, bestPupPrice: 0, bestPupMult: 0, bestPupName: ""}
   };
 }
-/* ===== RELOJ VISUAL DEL DÍA (SOLO AMBIENTE) =====
+/* ===== RELOJ DEL DÍA Y HORA DE CIERRE (v1.9) =====
    Avanza suavemente de 09:00 a 21:00 durante el día de juego (una hora de
    juego por minuto real; el arco completo dura unos 12 minutos) y al llegar
    a las 21:00 se queda en el atardecer hasta que el jugador pulsa
-   «Cerrar día». Es puramente decorativo: NO toca clientes, paciencia,
-   eventos, temporadas, economía ni ninguna mecánica. Solo alimenta el
-   encabezado (hora e icono) y la luz de la vista 3D. */
+   «Cerrar día». Alimenta el encabezado (hora e icono) y la luz de la vista
+   3D, y desde la v1.9 también manda en la puerta: a partir de las 21:00
+   NO entra ningún cliente nuevo (ni normal, ni VIP, ni habitual, ni de
+   evento, feria o fama, ni visita de servicio, ni oferta de encargo
+   especial); solo terminan su compra los que ya están dentro, sin
+   marcharse por esperar, y el día se sigue cerrando únicamente con el
+   botón «Cerrar día». Los pedidos online a domicilio no crean clientes
+   presenciales y siguen como siempre. La hora del día se guarda con la
+   partida (S.dayTime, segundos desde las 09:00): cargar una partida
+   guardada después de las 21:00 sigue con la puerta cerrada a clientes
+   nuevos, y cargar una de mañana vuelve al flujo normal. */
+/* CLOSE-PURE-START: regla de cierre sin DOM, probada en Node */
+var CLOSE_HOUR = 21; /* hora de cierre: desde aquí no entra nadie nuevo */
+var DAY_CLOCK_MAX_SEC = (CLOSE_HOUR - 9) * 60; /* 720 s reales de 09:00 a 21:00 */
+function closingTimeReachedAt(hour){
+  return typeof hour === "number" && !isNaN(hour) && hour >= CLOSE_HOUR;
+}
+function admitsNewCustomersAt(hour, dayOpen){
+  return !!dayOpen && !closingTimeReachedAt(hour);
+}
+function clampDayClockSec(sec){
+  if(typeof sec !== "number" || isNaN(sec) || sec < 0) return 0;
+  return Math.min(sec, DAY_CLOCK_MAX_SEC);
+}
+/* CLOSE-PURE-END */
 var VISDAY = { start: (window.performance ? performance.now() : Date.now()) };
+function dayClockNowMs(){ return (window.performance ? performance.now() : Date.now()); }
+function dayClockSec(){
+  return clampDayClockSec((dayClockNowMs() - VISDAY.start) / 1000);
+}
 function visualHour(){
-  var el = ((window.performance ? performance.now() : Date.now()) - VISDAY.start) / 1000;
-  var h = 9 + el / 60;
-  return h > 21 ? 21 : h;
+  return 9 + dayClockSec() / 60;
+}
+/* ¿se admiten clientes nuevos ahora mismo? Es LA comprobación única que
+   usan todas las vías que generan clientes presenciales */
+function admitsNewCustomersNow(){
+  return admitsNewCustomersAt(visualHour(), !!(typeof S !== "undefined" && S && S.dayOpen));
+}
+/* pone el reloj del día en un segundo concreto (al cargar partida o al
+   empezar una nueva) y lo deja anotado en el estado para guardarlo */
+function setDayClockSec(sec){
+  var v = clampDayClockSec(sec);
+  VISDAY.start = dayClockNowMs() - v * 1000;
+  if(typeof S !== "undefined" && S) S.dayTime = v;
+}
+/* vuelca la hora actual al estado antes de guardar/exportar, para que la
+   partida recuerde si ya pasó la hora de cierre */
+function syncDayClockToState(){
+  if(typeof S !== "undefined" && S) S.dayTime = dayClockSec();
+}
+/* aviso de cierre: una sola vez por día y por partida cargada */
+var closeNoticeShownForDay = -1;
+function maybeShowCloseNotice(){
+  if(typeof S === "undefined" || !S || !S.dayOpen) return;
+  if(!closingTimeReachedAt(visualHour())) return;
+  if(closeNoticeShownForDay === S.day) return;
+  closeNoticeShownForDay = S.day;
+  toast("🌙 Hora de cierre: ya no entran clientes nuevos. Solo quedan los de dentro, que terminan sin prisas; el día se cierra cuando tú pulses «Cerrar día».", "good");
 }
 function freshState(diff){
   storeSeq = 0;
@@ -8451,6 +8503,7 @@ function diagLog(type, msg){
   try{ if(window.PatitasDiag) window.PatitasDiag.log(type, msg); }catch(e){}
 }
 function writeSlot(n){
+  syncDayClockToState(); /* la hora del día viaja con la partida (v1.9) */
   var payload = null;
   try{ payload = JSON.stringify({v:1, savedAt: Date.now(), state: S}); }
   catch(e){
@@ -8525,6 +8578,10 @@ function sanitizeLoaded(loaded){
      valores por defecto en el bucle de arriba */
   if(tutWasMissing) loaded.tutorialDone = true;
   if(loaded.difficulty !== "dificil") loaded.difficulty = "normal";
+  /* reloj del día guardado (v1.9): segundos desde las 09:00, acotados al
+     arco 09:00–21:00; las partidas antiguas no lo traen (o traen un 0 de
+     siempre) y amanecen a las 09:00 como hasta ahora */
+  loaded.dayTime = clampDayClockSec(loaded.dayTime);
   /* campaña de historia (v5, capítulos 6–8): se validan los datos y se
      reabre la campaña para las partidas que ya habían completado los 5
      capítulos antiguos: el capítulo 6 les espera sin perder ni una misión
@@ -9117,6 +9174,8 @@ function loadSlotIntoGame(n){
   if(!data) return false;
   if(data.state.money < 0){ deleteSlotData(n); return false; }
   S = sanitizeLoaded(data.state);
+  setDayClockSec(S.dayTime); /* la hora guardada manda: si ya eran las 21:00, la puerta sigue cerrada a clientes nuevos */
+  closeNoticeShownForDay = -1; /* como mucho un aviso de cierre por partida cargada */
   syncShopUIFromSave(); /* la pestaña Comprar se abre con los filtros que dejó guardados esta partida */
   restoreSeqs();
   activeSlot = n;
@@ -9128,6 +9187,7 @@ function loadSlotIntoGame(n){
 }
 function startNewGame(n, diff){
   S = freshState(diff);
+  setDayClockSec(0); closeNoticeShownForDay = -1; /* partida nueva: amanece a las 09:00 */
   syncShopUIFromSave(); /* partida nueva: filtros de Comprar a sus valores por defecto */
   activeSlot = n;
   gameOverNow = false;
@@ -9277,6 +9337,7 @@ function renderPartidas(){
           function(){
             deleteSlotData(n);
             S = freshState("normal");
+            setDayClockSec(0); closeNoticeShownForDay = -1;
             syncShopUIFromSave();
             gameOverNow = false;
             saveNow();
@@ -10634,6 +10695,7 @@ function orderDisplayTotal(st, c){
   return Math.round(total * typePriceMult(c));
 }
 function spawnCustomer(st){
+  if(!admitsNewCustomersNow()) return; /* hora de cierre (21:00): no entra ningún cliente nuevo, venga de donde venga el flujo */
   if(inStoreCount(st) >= maxCustomers(st)) return; /* los que ya pagaron y están saliendo no ocupan plaza */
   var z = zoneOf(st);
   /* ¿vuelve un cliente habitual? Con buena probabilidad, la siguiente
@@ -12240,8 +12302,9 @@ function nextDay(){
      la previsión de mañana (distinta de la de hoy, para poder planificar) */
   S.weatherId = S.weatherTomorrowId || pickWeatherId(prevWeather);
   S.weatherTomorrowId = pickWeatherId(S.weatherId);
-  S.dayTime = 0; S.dayOpen = true;
-  VISDAY.start = (window.performance ? performance.now() : Date.now()); /* el reloj visual amanece de nuevo (solo ambiente) */
+  S.dayOpen = true;
+  setDayClockSec(0); /* el reloj amanece de nuevo a las 09:00 y vuelve el flujo de clientes */
+  closeNoticeShownForDay = -1; /* hoy el aviso de cierre puede volver a salir a las 21:00 */
   /* minijuegos: cada mañana se renuevan las partidas gratis del día */
   S.gamePlaysToday = 0; S.gameCoinsToday = 0;
   /* anuncios con recompensa: cada mañana se reinicia el contador
@@ -12581,8 +12644,11 @@ function renderClock(){
   var h = visualHour();
   var hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
   $("dayFill").style.width = ((h - 9) / 12 * 100).toFixed(1) + "%";
-  $("dayClock").textContent = (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
-  $("sunIcon").textContent = h < 11.5 ? "🌅" : (h < 17.5 ? "☀️" : "🌇");
+  var closedNow = closingTimeReachedAt(h) && S.dayOpen;
+  $("dayClock").textContent = (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm + (closedNow ? " · Cerrado" : "");
+  $("dayClock").title = closedNow ? "Cerrado · atendiendo a los de dentro" : "";
+  $("sunIcon").textContent = closedNow ? "🌙" : (h < 11.5 ? "🌅" : (h < 17.5 ? "☀️" : "🌇"));
+  maybeShowCloseNotice(); /* una sola vez por día: a las 21:00 ya no entra nadie nuevo */
   /* la música sigue a esta misma hora: si la franja (mañana / mediodía /
      atardecer) ha cambiado y el panel de sonido está abierto, se refresca
      su texto; la melodía en sí cambia sola en el bucle de música */
@@ -16872,6 +16938,7 @@ $("quickVeil").addEventListener("click", function(ev){ if(ev.target === this) cl
 $("btnRestart").addEventListener("click", function(){
   var diff = S.difficulty;
   S = freshState(diff);
+  setDayClockSec(0); closeNoticeShownForDay = -1;
   syncShopUIFromSave();
   gameOverNow = false;
   $("overVeil").classList.remove("show");
@@ -16901,6 +16968,7 @@ $("btnResetCurrent").addEventListener("click", function(){
     function(){
       var d = S.difficulty;
       S = freshState(d);
+      setDayClockSec(0); closeNoticeShownForDay = -1;
       syncShopUIFromSave();
       gameOverNow = false;
       saveNow();
@@ -17066,10 +17134,10 @@ var V3 = { on:false, ready:false, failed:false, sig:"", statSig:"", sel:null,
   theta:0.72, phi:0.98, radius:34, tx:1.2, tz:1.4, w:0, h:0,
   scene:null, camera:null, renderer:null, dyn:null, statik:null, ring:null,
   sun:null, hemi:null, fill:null, baseBg:0xcdeffd, bulbMat:null, lampMat:null, lampIn:[], lampOut:[],
-  winMat:null, doorGlassMat:null, shopGlassMat:null, /* cristales que se encienden cálidos al atardecer */
+  winMat:null, doorGlassMat:null, shopGlassMat:null, townWinMats:null, /* cristales que se encienden cálidos al atardecer (las ventanas del pueblo, en 4 grupos escalonados) */
   ray:null, pickables:[], bobbers:[], geo:{}, mats:{},
   pond:null, pondWater:null, pondJets:[], pondRings:[], pondFish:[], bflies:[], dflies:[], bees:[], birds:[], clouds:[],
-  wallClock:null, pondJump:null, pondFall:null, /* reloj de pared, pez saltarín y cascada de piedras del estanque: se reconstruyen con la sala */
+  wallClock:null, pondJump:null, /* reloj de pared y pez saltarín del estanque: se reconstruyen con la sala */
   sprinklerHead:null, sprinklerWet:null, sprinklerWetMat:null, /* aspersor del jardín: cabezal giratorio y círculo de césped húmedo */
   sprinklerDrops:null, sprinklerDropGeo:null, sprinklerDropMat:null, sprinklerDropPts:[],
   hammock:null, /* hamaca del jardín: pivote de balanceo, sombra y estado suave; se reinicia al reconstruir la sala */
@@ -17120,6 +17188,7 @@ var V3 = { on:false, ready:false, failed:false, sig:"", statSig:"", sel:null,
   balloon:null, balloonMats:[], /* globo aerostático lejano: grupo propio, fuera de la sala */
   kite:null, kiteMats:[], kiteBows:[], kiteTailLine:null, kiteWind:0, kiteLastT:0, /* cometa sobre los tejados: grupo propio, fuera de la sala */
   pigeons:null, pigeonFigs:[], /* palomas de la acera: grupo propio, fuera de la sala */
+  walkers:null, walkerFigs:[], /* vecinos paseando por la acera de enfrente: grupo propio, fuera de la sala */
   squirrel:null, squirrelFig:null, /* ardilla del árbol del jardín: grupo propio, fuera de la sala */
   frog:null, frogFig:null, /* rana del estanque: grupo propio, fuera de la sala */
   pondTurtle:null, pondTurtleFig:null, /* tortuguita del estanque: grupo propio, fuera de la sala */
@@ -17171,6 +17240,19 @@ var DAY_KEYS = [
   {h:21,   x:25,  y:2.4, z:9,  col:0xff7a45, int:0.78, tint:0x7a5f9e, k:0.42, hemi:0.65}
 ];
 var _dayColA = null, _dayColB = null, _dayColBg = null;
+/* encendido escalonado de las ventanas del pueblo: las ventanas se
+   reparten en 4 grupos de material (ver buildRoom3D) y cada grupo se
+   enciende un poco más tarde que el anterior al anochecer, con un
+   brillo final distinto —alguna casa queda a media luz, como en un
+   pueblo de verdad—. De día (dusk = 0) todos los grupos valen 0,3,
+   exactamente como la ventana única de siempre. Función pura. */
+function townWinGlow3D(dusk, idx){
+  var start = idx * 0.16;
+  var u = Math.max(0, Math.min(1, (dusk - start) / 0.55));
+  u = u * u * (3 - 2 * u);
+  var scale = [1, 0.92, 0.78, 0.5][idx % 4];
+  return 0.3 + 1.7 * u * scale;
+}
 function applyDaylight3D(){
   if(!V3.ready || !V3.sun || !V3.scene) return;
   var h = visualHour();
@@ -17310,6 +17392,8 @@ function applyDaylight3D(){
     V3.doorGlassMat.emissiveIntensity = 0.18 + 0.8 * dusk;
   }
   if(V3.shopGlassMat) V3.shopGlassMat.opacity = 0.16 * dusk;
+  if(V3.townWinMats){ for(i = 0; i < V3.townWinMats.length; i++) V3.townWinMats[i].emissiveIntensity = townWinGlow3D(dusk, i); } /* las ventanas del pueblo se encienden escalonadas al anochecer */
+  else if(V3.townWinMat) V3.townWinMat.emissiveIntensity = 0.3 + 1.7 * dusk;
 }
 /* ===== CLIMA VISIBLE EN LA VISTA 3D =====
    Un grupo propio (fuera de la sala, que se reconstruye con el tema) con el
@@ -19245,111 +19329,6 @@ function updatePondJump3D(reduce){
       var dsc = 0.020 * (1 - duu * 0.4);
       drop.scale.set(dsc, dsc * 1.3, dsc);
     }
-  }
-}
-/* ===== CASCADA DE PIEDRAS DEL ESTANQUE (vista 3D, solo ambiente) =====
-   En la orilla noreste del estanque del jardín (31,3 · 3,6), lejos
-   de la roca de la tortuguita (norte), de los nenúfares de la rana
-   (sur), de los arcos del koi saltarín (radio ≤ 0,78; el impacto
-   cae a radio ≈ 1,01) y de los puntos de suspensión de las
-   libélulas, unas piedras escalonadas con musgo y juncos dejan caer
-   una lámina fina de agua en tres chorros pegados (el central y dos
-   laterales más cortos) sobre una espuma blanca suave con onditas
-   y gotitas de salpicadura. El caudal manda el clima: fluye con
-   calma con sol, nubes o viento, se reduce a menos de la mitad con
-   lluvia y queda en un hilito casi parado con tormenta; el cambio
-   de caudal se suaviza para que no salte de golpe. Con movimiento
-   reducido queda en pose fija (lámina, hilos y espuma quietos, sin
-   salpicadura ni onditas en marcha), con el caudal de su clima.
-   Se construye con la sala en buildRoom3D (registro V3.pondFall,
-   colgando del grupo del estanque), reutiliza las geometrías
-   compartidas y los materiales de piedra y verde del jardín, y sus
-   partículas están acotadas (12 hilos y 8 gotitas). Solo se dibuja:
-   no toca precios, niveles, rutas, colas ni ninguna mecánica. */
-/* caudal objetivo de la cascada según el clima: 1 con calma, menos
-   de la mitad con lluvia y casi parado con tormenta */
-function pondFallFlow3D(wid){
-  if(wid === "tormenta") return 0.06;
-  if(wid === "lluvia") return 0.45;
-  if(wid === "viento") return 0.9;
-  return 1;
-}
-function updatePondFall3D(reduce){
-  if(!V3.pondFall) return;
-  var pf = V3.pondFall;
-  var now = performance.now() / 1000;
-  var wid = (typeof weatherDef === "function" && typeof S !== "undefined" && S) ? weatherDef().id : "";
-  var target = pondFallFlow3D(wid);
-  if(reduce || !pf.lastT){
-    pf.level = target; /* pose fija: el caudal de su clima, sin deriva */
-  } else {
-    var dt = Math.min(0.1, Math.max(0, now - pf.lastT));
-    pf.level += (target - pf.level) * Math.min(1, dt * 1.6);
-    pf.phase += dt * (0.5 + 0.6 * pf.level); /* con menos caudal, cae más despacio */
-  }
-  pf.lastT = now;
-  var flow = pf.level;
-  var phase = reduce ? 0.37 : pf.phase; /* con movimiento reducido, todo quieto */
-  var wf = 0.22 + 0.78 * flow; /* anchura de la lámina según el caudal */
-  /* las tres láminas: opacidad y anchura respiran muy suave con la
-     caída; con tormenta quedan en un hilito tenue */
-  for(var si = 0; si < pf.sheets.length; si++){
-    var sh = pf.sheets[si];
-    var shim = reduce ? 1 : 0.92 + 0.08 * Math.sin(phase * 7 + sh.ph);
-    sh.mat.opacity = (0.10 + 0.48 * flow) * shim;
-    var sw = sh.w * wf * (reduce ? 1 : 1 + 0.03 * Math.sin(phase * 5.3 + sh.ph));
-    for(var sm = 0; sm < sh.meshes.length; sm++) sh.meshes[sm].scale.x = sw;
-  }
-  if(pf.poolMat) pf.poolMat.opacity = 0.35 + 0.4 * flow;
-  /* hilos de agua que bajan por la lámina central, acelerando al
-     caer; se ven tantos como caudal haya (con tormenta, uno solo) */
-  for(var hi = 0; hi < pf.streaks.length; hi++){
-    var hs = pf.streaks[hi], hu = hs.userData.streak;
-    hs.visible = hi < flow * pf.streaks.length;
-    if(!hs.visible) continue;
-    var u = (phase * 0.85 + hu.off) % 1;
-    if(u < 0) u += 1;
-    var e = Math.pow(u, 1.35); /* arranca suave en el labio y acelera */
-    var hy, hz;
-    if(e < 0.55){ var k1 = e / 0.55; hy = 0.46 + (0.29 - 0.46) * k1; hz = 1.235 + (1.095 - 1.235) * k1; }
-    else { var k2 = (e - 0.55) / 0.45; hy = 0.29 + (0.15 - 0.29) * k2; hz = 1.095 + (1.03 - 1.095) * k2; }
-    hs.position.set(hu.x * wf, hy, hz);
-    hs.scale.set(0.011, 0.035 + 0.045 * u, 0.011);
-  }
-  /* la espuma donde golpea: crece y se enciende con el caudal y
-     late muy despacio; con tormenta apenas queda una manchita */
-  pf.foamMat.opacity = 0.12 + 0.78 * flow;
-  var foamK = 0.55 + 0.45 * flow;
-  for(var fi = 0; fi < pf.foam.length; fi++){
-    var fm = pf.foam[fi], fu = fm.userData.foam;
-    var pulse = reduce ? 1 : 1 + Math.sin(phase * 3.1 + fu.ph) * 0.07 * flow;
-    fm.scale.set(fu.sx * foamK * pulse, fu.sy, fu.sz * foamK * pulse);
-  }
-  /* dos onditas que nacen en el impacto y se abren hacia el centro
-     del estanque; sin caudal bastante, no nacen */
-  for(var ri = 0; ri < pf.rings.length; ri++){
-    var rg = pf.rings[ri];
-    rg.visible = flow > 0.18;
-    if(!rg.visible) continue;
-    var ru = (phase * 0.5 + rg.userData.ph) % 1;
-    if(ru < 0) ru += 1;
-    var rr = 0.10 + ru * 0.22 * (0.5 + 0.5 * flow);
-    rg.scale.set(rr * 1.15, rr * 0.75, 1);
-    rg.material.opacity = 0.5 * (1 - ru) * flow;
-  }
-  /* gotitas de la salpicadura: saltan bajito sobre la espuma y
-     vuelven al agua; con movimiento reducido no hay salpicadura */
-  for(var di = 0; di < pf.drops.length; di++){
-    var dr = pf.drops[di], du = dr.userData.drop;
-    dr.visible = !reduce && flow > 0.18 && di < flow * pf.drops.length;
-    if(!dr.visible) continue;
-    var duu = (phase * 1.4 + du.off) % 1;
-    if(duu < 0) duu += 1;
-    dr.position.set(du.x * wf + du.dx * duu,
-      0.15 + Math.sin(duu * Math.PI) * 0.09 * flow,
-      1.01 + du.dz * duu);
-    var dsc = 0.016 * (1 - duu * 0.35);
-    dr.scale.set(dsc, dsc * 1.3, dsc);
   }
 }
 /* ===== ASPERSOR DEL JARDÍN (vista 3D, solo ambiente) =====
@@ -23408,6 +23387,213 @@ function updatePigeons3D(reduce){
     f.tail.rotation.x = 0.38 + st.peck * 0.18;
   }
 }
+
+/* ===== VECINOS PASEANDO POR LA ACERA DE ENFRENTE (solo ambiente) =====
+   Tres vecinos del pueblo pasean por el paseo de enfrente de la
+   tienda (la acera sur, z ≈ 18–18,5, al otro lado de la calle):
+   uno con su perrito con correa, otra con bolsas de la compra y
+   otro empujando un carrito. Van de un extremo a otro a ritmo
+   tranquilo, se paran un momento al llegar (mirando hacia la calle,
+   como quien decide seguir) y vuelven; nunca entran en la tienda,
+   nunca cruzan el paso de cebra de la puerta ni se cruzan con la
+   cola ni con las rutas de los clientes, que van por la acera de
+   este lado. Todo es función pura del tiempo de la escena, sin
+   estado acumulado, en un grupo propio fuera de la sala, con
+   figuras ligeras propias (unas 20 piezas, geometrías y materiales
+   compartidos) para no cargar el móvil. Con lluvia o tormenta se
+   resguardan y no se ven; con movimiento reducido quedan quietos
+   en su sitio, sin andar. No tocan ninguna mecánica ni guardado. */
+var WALKER_CFG = [
+  {kind:"dog",  x0:-18, x1:16,  z:18.2,  dir:1,  speed:0.55, off:0,    seed:5,
+   shirt:0x0e9594, skin:0xf2c89b, hair:0x4a3220, pants:0x3c4a63},
+  {kind:"bags", x0:15,  x1:-17, z:18.45, dir:-1, speed:0.5,  off:37,   seed:11,
+   shirt:0xef7aa0, skin:0xc68863, hair:0x1f1a16, pants:0x704a63},
+  {kind:"cart", x0:-13, x1:19,  z:17.95, dir:1,  speed:0.46, off:71,   seed:17,
+   shirt:0xe2b33c, skin:0xffdbac, hair:0x8a8a8a, pants:0x55604c}
+];
+var WALKER_PAUSE = 3.2; /* segundos de parada en cada extremo */
+function walkerState3D(t, cfg){
+  var len = Math.abs(cfg.x1 - cfg.x0);
+  var walkDur = len / cfg.speed;
+  var period = walkDur * 2 + WALKER_PAUSE * 2;
+  var tt = ((t + cfg.off) % period + period) % period;
+  var leg, dist, heading, walking;
+  if(tt < walkDur){ leg = 0; }
+  else if(tt < walkDur + WALKER_PAUSE){ leg = 1; }
+  else if(tt < walkDur * 2 + WALKER_PAUSE){ leg = 2; }
+  else { leg = 3; }
+  if(leg === 0 || leg === 2){
+    var lt = leg === 0 ? tt : tt - walkDur - WALKER_PAUSE;
+    var u = lt / walkDur;
+    var from = leg === 0 ? cfg.x0 : cfg.x1;
+    var to = leg === 0 ? cfg.x1 : cfg.x0;
+    var x = from + (to - from) * u;
+    dist = (leg === 0 ? 0 : len) + len * u;
+    heading = (to > from ? 1 : -1) * Math.PI / 2;
+    walking = Math.max(0, Math.min(1, lt / 0.7, (walkDur - lt) / 0.7));
+    return {x:x, z:cfg.z, heading:heading, walking:walking, phase:dist * 4.6, dist:dist};
+  }
+  /* parada en el extremo: se gira despacio hacia la calle y vuelta */
+  var pt = leg === 1 ? tt - walkDur : tt - walkDur * 2 - WALKER_PAUSE;
+  var pu = pt / WALKER_PAUSE;
+  var endDir = (leg === 1 ? cfg.dir : -cfg.dir);
+  heading = endDir * Math.PI / 2 * Math.cos(Math.PI * pu);
+  dist = leg === 1 ? len : len * 2;
+  return {x:(leg === 1 ? cfg.x1 : cfg.x0), z:cfg.z, heading:heading,
+          walking:0, phase:dist * 4.6, dist:dist};
+}
+function walkerTube3D(parent, ax, ay, az, bx, by, bz, r, mat){
+  var a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz);
+  var d = b.clone().sub(a), len = d.length();
+  var tube = new THREE.Mesh(V3.geo.cyl, mat);
+  tube.scale.set(r, len, r);
+  tube.position.copy(a).add(b).multiplyScalar(0.5);
+  tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  parent.add(tube); return tube;
+}
+function buildWalkers3D(){
+  if(V3.walkers || !V3.scene) return;
+  var g = new THREE.Group();
+  V3.walkerFigs = [];
+  WALKER_CFG.forEach(function(cfg){
+    var fig = new THREE.Group();
+    var shirtM = mat3(cfg.shirt, 0.8), skinM = mat3(cfg.skin, 0.62);
+    var hairM = mat3(cfg.hair, 0.95), pantsM = mat3(cfg.pants, 0.9);
+    var cs = contactShadowMesh3D(0.34, 0.34); cs.position.y = 0.006; fig.add(cs);
+    function limb(sx, hip){
+      var piv = new THREE.Group();
+      piv.position.set(sx * (hip ? 0.1 : 0.28), hip ? 0.82 : 1.32, 0);
+      fig.add(piv); return piv;
+    }
+    var legL = limb(-1, true), legR = limb(1, true);
+    [legL, legR].forEach(function(lg){
+      var leg = new THREE.Mesh(V3.geo.cyl, pantsM);
+      leg.scale.set(0.075, 0.74, 0.075); leg.position.y = -0.38; leg.castShadow = true; lg.add(leg);
+      lg.add(box3(0.12, 0.06, 0.24, mat3(0x33302a, 0.6), 0, -0.79, 0.04));
+    });
+    var torso = new THREE.Mesh(V3.geo.cyl, shirtM);
+    torso.scale.set(0.235, 0.46, 0.185); torso.position.y = 1.12; torso.castShadow = true; fig.add(torso);
+    var hips = new THREE.Mesh(V3.geo.sphere, pantsM);
+    hips.scale.set(0.21, 0.13, 0.165); hips.position.y = 0.84; fig.add(hips);
+    var head = new THREE.Mesh(V3.geo.sphere, skinM);
+    head.scale.set(0.155, 0.17, 0.16); head.position.y = 1.56; head.castShadow = true; fig.add(head);
+    var hair = new THREE.Mesh(V3.geo.sphere, hairM);
+    hair.scale.set(0.165, 0.13, 0.17); hair.position.set(0, 1.64, -0.025); fig.add(hair);
+    var armL = limb(-1, false), armR = limb(1, false);
+    [armL, armR].forEach(function(ag){
+      var arm = new THREE.Mesh(V3.geo.cyl, shirtM);
+      arm.scale.set(0.055, 0.34, 0.055); arm.position.y = -0.18; ag.add(arm);
+      var fore = new THREE.Mesh(V3.geo.cyl, skinM);
+      fore.scale.set(0.045, 0.3, 0.045); fore.position.y = -0.47; ag.add(fore);
+      var hand = new THREE.Mesh(V3.geo.sphere, skinM);
+      hand.scale.setScalar(0.055); hand.position.y = -0.64; ag.add(hand);
+    });
+    var extra = {tail:null, dogLegs:null, wheels:null};
+    if(cfg.kind === "dog"){
+      /* el perrito, a su derecha y un paso por delante, con correa */
+      var dog = new THREE.Group(); dog.position.set(0.62, 0, 0.38); fig.add(dog);
+      var dogM = mat3(0xc98d5e, 0.9), dogDarkM = mat3(0x8a5a33, 0.9);
+      var dcs = contactShadowMesh3D(0.3, 0.42); dcs.position.y = 0.006; dog.add(dcs);
+      var dbody = new THREE.Mesh(V3.geo.sphere, dogM);
+      dbody.scale.set(0.16, 0.145, 0.26); dbody.position.y = 0.34; dbody.castShadow = true; dog.add(dbody);
+      var dhead = new THREE.Mesh(V3.geo.sphere, dogM);
+      dhead.scale.setScalar(0.115); dhead.position.set(0, 0.47, 0.28); dhead.castShadow = true; dog.add(dhead);
+      dog.add(box3(0.11, 0.09, 0.14, dogDarkM, 0, 0.42, 0.4));
+      [-1, 1].forEach(function(es){
+        var ear = new THREE.Mesh(V3.geo.cone, dogDarkM);
+        ear.scale.set(0.045, 0.13, 0.045); ear.position.set(es * 0.08, 0.58, 0.24);
+        ear.rotation.z = es * -0.35; dog.add(ear);
+      });
+      var collar = new THREE.Mesh(V3.geo.cyl, mat3(0xef6351, 0.7));
+      collar.scale.set(0.105, 0.05, 0.105); collar.rotation.x = 0.5;
+      collar.position.set(0, 0.44, 0.2); dog.add(collar);
+      extra.tail = new THREE.Group(); extra.tail.position.set(0, 0.42, -0.24); dog.add(extra.tail);
+      var tailM = new THREE.Mesh(V3.geo.cyl, dogDarkM);
+      tailM.scale.set(0.03, 0.24, 0.03); tailM.position.y = 0.1;
+      tailM.rotation.x = -0.7; extra.tail.add(tailM);
+      extra.dogLegs = [];
+      [[-0.09, 0.16], [0.09, 0.16], [-0.09, -0.16], [0.09, -0.16]].forEach(function(lp){
+        var dl = new THREE.Group(); dl.position.set(lp[0], 0.26, lp[1]); dog.add(dl);
+        var dlm = new THREE.Mesh(V3.geo.cyl, dogM);
+        dlm.scale.set(0.035, 0.26, 0.035); dlm.position.y = -0.13; dl.add(dlm);
+        extra.dogLegs.push(dl);
+      });
+      walkerTube3D(fig, 0.3, 0.82, 0.28, 0.62, 0.46, 0.56, 0.012, mat3(0xef6351, 0.7));
+    } else if(cfg.kind === "bags"){
+      /* una bolsa de la compra en cada mano, colgando del brazo */
+      [[armL, 0xf2c14e], [armR, 0x6ec6a5]].forEach(function(bg){
+        bg[0].add(box3(0.26, 0.34, 0.16, mat3(bg[1], 0.85), 0, -0.86, 0.03));
+        bg[0].add(box3(0.16, 0.04, 0.03, mat3(0x8a5a33, 0.8), 0, -0.66, 0.03));
+        var loaf = new THREE.Mesh(V3.geo.sphere, mat3(0xe8cf8f, 0.9));
+        loaf.scale.set(0.06, 0.05, 0.14); loaf.position.set(0.03, -0.66, 0.03); bg[0].add(loaf);
+      });
+    } else if(cfg.kind === "cart"){
+      /* el carrito de la compra, empujado por delante con las dos manos */
+      var cart = new THREE.Group(); cart.position.set(0, 0, 0.66); fig.add(cart);
+      var cartM = mat3(0x9fb4c0, 0.45);
+      var basket = box3(0.52, 0.5, 0.38, mat3(0xd94f70, 0.8), 0, 0.52, 0);
+      basket.castShadow = true; cart.add(basket);
+      cart.add(box3(0.56, 0.05, 0.42, mat3(0xb23a58, 0.8), 0, 0.79, 0));
+      [[-0.12, 0x3dbb6b], [0.1, 0xf2c14e], [0.02, 0xef7aa0]].forEach(function(it){
+        var item = new THREE.Mesh(V3.geo.sphere, mat3(it[1], 0.8));
+        item.scale.setScalar(0.09); item.position.set(it[0], 0.84, 0.02); cart.add(item);
+      });
+      walkerTube3D(cart, -0.26, 0.98, -0.3, 0.26, 0.98, -0.3, 0.025, cartM);
+      [-0.24, 0.24].forEach(function(cx){
+        walkerTube3D(cart, cx, 0.98, -0.3, cx, 0.3, -0.12, 0.02, cartM);
+        walkerTube3D(cart, cx, 0.3, -0.12, cx, 0.12, 0.14, 0.02, cartM);
+      });
+      extra.wheels = [];
+      [-0.26, 0.26].forEach(function(wx){
+        var wheel = new THREE.Mesh(V3.geo.cyl, mat3(0x33302a, 0.6));
+        wheel.scale.set(0.11, 0.05, 0.11); wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wx, 0.11, 0.14); cart.add(wheel);
+        extra.wheels.push(wheel);
+      });
+    }
+    fig.position.set(cfg.x0, 0.07, cfg.z);
+    g.add(fig);
+    V3.walkerFigs.push({g:fig, legL:legL, legR:legR, armL:armL, armR:armR,
+                        tail:extra.tail, dogLegs:extra.dogLegs, wheels:extra.wheels, cfg:cfg});
+  });
+  g.visible = false;
+  V3.scene.add(g);
+  V3.walkers = g;
+}
+function updateWalkers3D(reduce){
+  if(!V3.ready || !V3.scene) return;
+  var wid = (typeof weatherDef === "function" && typeof S !== "undefined" && S) ? weatherDef().id : "";
+  if(wid === "lluvia" || wid === "tormenta"){
+    if(V3.walkers) V3.walkers.visible = false;
+    return;
+  }
+  buildWalkers3D();
+  if(!V3.walkers) return;
+  V3.walkers.visible = true;
+  var t = performance.now() / 1000;
+  for(var i = 0; i < V3.walkerFigs.length; i++){
+    var f = V3.walkerFigs[i];
+    /* con movimiento reducido, cada vecino quieto en su extremo */
+    var st = walkerState3D(reduce ? 0 : t, f.cfg);
+    var sw = Math.sin(st.phase) * 0.5 * st.walking;
+    f.g.position.set(st.x, 0.07 + Math.abs(Math.sin(st.phase)) * 0.03 * st.walking, st.z);
+    f.g.rotation.y = st.heading;
+    f.legL.rotation.x = sw; f.legR.rotation.x = -sw;
+    if(f.cfg.kind === "dog"){
+      f.armL.rotation.x = -sw * 0.7;
+      f.armR.rotation.x = -0.52 + Math.sin(st.phase) * 0.04 * st.walking; /* la mano de la correa */
+      if(f.tail) f.tail.rotation.y = Math.sin(t * 7 + f.cfg.seed) * (reduce ? 0 : 0.55);
+      if(f.dogLegs) for(var d = 0; d < 4; d++)
+        f.dogLegs[d].rotation.x = Math.sin(st.phase * 1.6 + (d % 2 ? Math.PI : 0)) * 0.55 * st.walking;
+    } else if(f.cfg.kind === "bags"){
+      f.armL.rotation.x = -sw * 0.35; f.armR.rotation.x = sw * 0.35; /* las bolsas pesan: balanceo corto */
+    } else {
+      f.armL.rotation.x = -0.68; f.armR.rotation.x = -0.68; /* las dos manos en el manillar */
+      if(f.wheels) for(var w = 0; w < f.wheels.length; w++)
+        f.wheels[w].rotation.x = st.dist / 0.11;
+    }
+  }
+}
 /* ===== CAMINITO DE HUELLITAS EN LA ACERA (vista 3D, solo ambiente) =====
    Unas huellitas de patita pintadas en el suelo guían desde la calle
    hasta la puerta: nacen al final del paso de cebra (z ≈ 17,2),
@@ -24225,6 +24411,7 @@ var _openSignFlick = {letter:-1, k:1};
    adelanta y lo refuerza un poco (en un día lluvioso se insinúa a
    0,16) y la tormenta lo atenúa al 55 % */
 function openSignGlow3D(hour, wid){
+  if(hour >= 21) return 0; /* hora de cierre: el neón «Abierto» se apaga, ya no entra nadie nuevo */
   var a = (hour - 18.15) / 1.45;
   if(a < 0) a = 0; else if(a > 1) a = 1;
   a = a * a * (3 - 2 * a); /* curva suave en los extremos */
@@ -31801,11 +31988,11 @@ function buildRoom3D(){
   if(V3.scene.fog) V3.scene.fog.color.setHex(pal.bg);
   V3.baseBg = pal.bg; /* fondo del tema: applyDaylight3D lo tiñe según la hora */
   V3.lampIn = []; V3.lampOut = []; /* luces de lámparas y farolas de esta sala */
-  V3.winMat = null; V3.doorGlassMat = null; V3.shopGlassMat = null; /* cristales del atardecer: se reasignan al construir la sala */
+  V3.winMat = null; V3.townWinMat = null; V3.townWinMats = null; V3.doorGlassMat = null; V3.shopGlassMat = null; /* cristales del atardecer: se reasignan al construir la sala */
   V3.signBoxMat = null; V3.signTrimMat = null; /* materiales del letrero personalizable: se reasignan al construir la sala */
   V3.pond = null; V3.pondWater = null; V3.pondJets = []; V3.pondRings = []; V3.pondFish = []; /* mundo vivo: se reconstruye con la sala */
   V3.bflies = []; V3.dflies = []; V3.bees = []; V3.birds = []; V3.clouds = [];
-  V3.wallClock = null; V3.pondJump = null; V3.pondFall = null; /* reloj de pared, pez saltarín y cascada: nacen con la sala, como el resto */
+  V3.wallClock = null; V3.pondJump = null; /* reloj de pared y pez saltarín: nacen con la sala, como el resto */
   V3.sprinklerHead = null; V3.sprinklerWet = null; V3.sprinklerWetMat = null; /* el aspersor se reconstruye con la sala, en el jardín */
   V3.sprinklerDrops = null; V3.sprinklerDropGeo = null; V3.sprinklerDropMat = null; V3.sprinklerDropPts = [];
   V3.hammock = null; /* la hamaca del jardín se reconstruye con la sala y su balanceo nace de cero */
@@ -31857,7 +32044,7 @@ function buildRoom3D(){
   var wingFloor = new THREE.Mesh(wingGeo, new THREE.MeshStandardMaterial({map:woodTex, color:0xd8bfa5, roughness:0.85, metalness:0.02}));
   wingFloor.position.y = -0.302; wingFloor.receiveShadow = true; V3.statik.add(wingFloor);
   /* césped grande bajo todo el mundo: ni la tienda ni el jardín flotan */
-  var ground = box3(110, 0.2, 84, mat3(0x8fce62, 1), 2, -0.34, 4);
+  var ground = box3(136, 0.2, 98, mat3(0x8fce62, 1), 11, -0.34, 2); /* césped bajo todo el pueblo, también el anillo nuevo de la v1.9 */
   ground.castShadow = false; V3.statik.add(ground);
   var wallM = mat3(pal.wall, 0.9);
   /* pared trasera continua, de la sala al ala (x de −12,8 a 37,1) */
@@ -32843,159 +33030,11 @@ function buildRoom3D(){
     pondG.add(pfg); V3.pondFish.push(pfg);
   });
   V3.pond = pondG;
-  /* ---- CASCADA DE PIEDRAS en la orilla noreste del estanque: el
-     grupo gira para que su +Z apunte hacia fuera (noreste) y su +X
-     recorra la orilla, así las piedras se escalonan en z (radio) y
-     la lámina cae hacia el centro hasta golpear el agua a radio
-     ≈ 1,01, lejos de la tortuguita, la rana, los arcos del koi y
-     las libélulas. updatePondFall3D mueve la lámina, los hilos, la
-     espuma, las onditas y la salpicadura según el clima. ---- */
-  var fallG = new THREE.Group();
-  fallG.rotation.y = Math.atan2(0.791, -0.613); /* +Z hacia el noreste */
-  pondG.add(fallG);
-  var fallRockCols = [0xb8ab90, 0xcfc4ae, 0x9a8f78, 0xa79b82];
-  /* piedras escalonadas: base ancha junto al agua, un piso medio y
-     dos laterales que abrazan la salida, con una roca de fondo tras
-     la pocita de arriba; todo con la paleta de piedra del estanque */
-  var fallRocks = [
-    [-0.24, 0.09, 1.30, 0.25, 0.17, 0.23], [0.02, 0.08, 1.34, 0.28, 0.16, 0.25],
-    [0.26, 0.09, 1.29, 0.23, 0.15, 0.21], [-0.18, 0.24, 1.38, 0.21, 0.16, 0.20],
-    [0.17, 0.25, 1.39, 0.20, 0.17, 0.19], [0.00, 0.27, 1.47, 0.24, 0.18, 0.20],
-    [-0.27, 0.36, 1.40, 0.16, 0.14, 0.17], [0.27, 0.37, 1.41, 0.15, 0.15, 0.16],
-    [0.00, 0.44, 1.58, 0.22, 0.15, 0.18]
-  ];
-  fallRocks.forEach(function(fr, fri){
-    var frk = new THREE.Mesh(V3.geo.sphere, mat3(fallRockCols[fri % fallRockCols.length], 0.95));
-    frk.scale.set(fr[3], fr[4], fr[5]);
-    frk.position.set(fr[0], fr[1], fr[2]);
-    frk.castShadow = true; frk.receiveShadow = true;
-    fallG.add(frk);
-  });
-  /* la losa del labio, de donde nace la lámina, y la pocita de
-     arriba que la alimenta, asomando entre las piedras */
-  var fallLip = new THREE.Mesh(V3.geo.cyl, mat3(0x8f8268, 0.95));
-  fallLip.scale.set(0.30, 0.045, 0.23); fallLip.position.set(0, 0.435, 1.36);
-  fallLip.castShadow = true; fallLip.receiveShadow = true; fallG.add(fallLip);
-  var fallPoolMat = new THREE.MeshStandardMaterial({color:0x59c2e8, roughness:0.08,
-    metalness:0.08, transparent:true, opacity:0.7, emissive:0x1c5f74, emissiveIntensity:0.25});
-  var fallPool = new THREE.Mesh(V3.geo.cyl, fallPoolMat);
-  fallPool.scale.set(0.21, 0.02, 0.15); fallPool.position.set(0, 0.465, 1.44);
-  fallPool.renderOrder = 2; fallG.add(fallPool);
-  /* musgo sobre las piedras y guijarros medio metidos en el agua a
-     los lados del impacto, para que nazca del jardín y no pegada */
-  [[-0.18, 0.375, 1.34, 0.13], [0.20, 0.39, 1.36, 0.11], [-0.27, 0.475, 1.38, 0.09],
-   [0.05, 0.42, 1.52, 0.12]].forEach(function(fmo, fmi){
-    var moss = new THREE.Mesh(V3.geo.sphere, mat3(fmi % 2 ? 0x57ab5e : 0x3d9b4f, 0.95));
-    moss.scale.set(fmo[3], 0.035, fmo[3] * 0.85);
-    moss.position.set(fmo[0], fmo[1], fmo[2]);
-    fallG.add(moss);
-  });
-  [[-0.32, 1.10, 0.11], [0.33, 1.12, 0.10], [0.40, 1.22, 0.09]].forEach(function(fpb, fpi){
-    var peb = new THREE.Mesh(V3.geo.sphere, mat3(fallRockCols[fpi % fallRockCols.length], 0.95));
-    peb.scale.set(fpb[2], fpb[2] * 0.62, fpb[2] * 0.9);
-    peb.position.set(fpb[0], 0.10, fpb[1]);
-    peb.castShadow = true; fallG.add(peb);
-  });
-  /* juncos y matitas a los lados de las piedras, con dos florecitas,
-     en los verdes del jardín; bajitos para no tapar el agua */
-  var fallReeds = [
-    [-0.42, 1.34, 0.46, 0.10], [-0.38, 1.42, 0.36, -0.08], [-0.46, 1.44, 0.30, 0.16],
-    [0.40, 1.40, 0.38, -0.10], [0.44, 1.48, 0.29, 0.08]
-  ];
-  fallReeds.forEach(function(frd, frdi){
-    var reed = new THREE.Mesh(V3.geo.cone, mat3(frdi % 2 ? 0x46a85c : 0x3d9b4f, 0.85));
-    reed.scale.set(0.024, frd[2], 0.024);
-    reed.position.set(frd[0], frd[2] / 2, frd[1]);
-    reed.rotation.z = frd[3];
-    reed.castShadow = true; fallG.add(reed);
-  });
-  [[-0.40, 1.38], [0.42, 1.44]].forEach(function(flf){
-    var tuft = new THREE.Mesh(V3.geo.sphere, mat3(0x57ab5e, 0.95));
-    tuft.scale.set(0.12, 0.07, 0.12); tuft.position.set(flf[0], 0.05, flf[1]);
-    tuft.castShadow = true; fallG.add(tuft);
-  });
-  [[-0.46, 0.34, 1.36, 0xef7aa0], [0.43, 0.27, 1.42, 0xffffff]].forEach(function(ffl){
-    var fdot = new THREE.Mesh(V3.geo.sphere, mat3(ffl[3], 0.6));
-    fdot.scale.setScalar(0.038); fdot.position.set(ffl[0], ffl[1], ffl[2]);
-    fallG.add(fdot);
-  });
-  /* la lámina: tres chorros finos de dos tramos (el de arriba se
-     despega del labio inclinado y el de abajo cae casi vertical),
-     con su material propio para el brillo y el caudal de cada uno */
-  var fallSheets = [];
-  function fallSheet(x, w, topY, topZ, midY, midZ, botY, botZ, ph){
-    var smat = new THREE.MeshStandardMaterial({color:0xcdf1ff, roughness:0.08,
-      metalness:0.05, transparent:true, opacity:0.55, emissive:0x2a7a72,
-      emissiveIntensity:0.22, side:THREE.DoubleSide, depthWrite:false});
-    var meshes = [];
-    [[topY, topZ, midY, midZ], [midY, midZ, botY, botZ]].forEach(function(seg){
-      var dy = seg[0] - seg[2], dz = seg[1] - seg[3];
-      var len = Math.sqrt(dy * dy + dz * dz);
-      var sm = new THREE.Mesh(V3.geo.box, smat);
-      sm.scale.set(w, len, 0.014);
-      sm.position.set(x, (seg[0] + seg[2]) / 2, (seg[1] + seg[3]) / 2);
-      sm.rotation.x = Math.atan2(dz, dy);
-      sm.renderOrder = 3;
-      fallG.add(sm); meshes.push(sm);
-    });
-    fallSheets.push({meshes:meshes, mat:smat, w:w, ph:ph});
-  }
-  fallSheet(0, 0.30, 0.46, 1.235, 0.29, 1.095, 0.145, 1.03, 0);
-  fallSheet(-0.155, 0.13, 0.44, 1.22, 0.28, 1.09, 0.15, 1.04, 2.1);
-  fallSheet(0.155, 0.13, 0.44, 1.22, 0.28, 1.09, 0.15, 1.04, 4.2);
-  /* hilos de agua dentro de la lámina central: doce, acotados */
-  var fallStreakMat = new THREE.MeshStandardMaterial({color:0xeafaff, roughness:0.1,
-    transparent:true, opacity:0.85, emissive:0x2a7a72, emissiveIntensity:0.3, depthWrite:false});
-  var fallStreaks = [];
-  for(var fsi = 0; fsi < 12; fsi++){
-    var fst = new THREE.Mesh(V3.geo.sphere, fallStreakMat);
-    fst.userData.streak = {x: -0.115 + (fsi % 6) * 0.046, off: fsi / 12};
-    fst.renderOrder = 4;
-    fallG.add(fst); fallStreaks.push(fst);
-  }
-  /* espuma blanca suave donde golpea: nueve burbujitas aplastadas
-     sobre el agua, con un material común para su fuerza */
-  var fallFoamMat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.35,
-    transparent:true, opacity:0.85, emissive:0x9fd8e8, emissiveIntensity:0.18, depthWrite:false});
-  var fallFoam = [];
-  var fallFoamCfg = [
-    [0, 1.00, 0.13], [-0.11, 1.02, 0.09], [0.11, 1.02, 0.09], [-0.18, 0.98, 0.07],
-    [0.18, 0.98, 0.07], [-0.06, 0.94, 0.08], [0.06, 0.94, 0.08], [0, 1.07, 0.08],
-    [-0.14, 1.08, 0.06]
-  ];
-  fallFoamCfg.forEach(function(ffc, ffi){
-    var fbm = new THREE.Mesh(V3.geo.sphere, fallFoamMat);
-    fbm.position.set(ffc[0], 0.148, ffc[1]);
-    fbm.scale.set(ffc[2], 0.028, ffc[2] * 0.8);
-    fbm.userData.foam = {sx:ffc[2], sy:0.028, sz:ffc[2] * 0.8, ph:ffi * 1.37};
-    fbm.renderOrder = 4;
-    fallG.add(fbm); fallFoam.push(fbm);
-  });
-  /* dos onditas elípticas que nacen en el impacto (geometría común) */
-  var fallRingGeo = new THREE.RingGeometry(0.82, 1.0, 26);
-  var fallRings = [];
-  for(var fri2 = 0; fri2 < 2; fri2++){
-    var frg = new THREE.Mesh(fallRingGeo, new THREE.MeshBasicMaterial({
-      color:0xeafaff, transparent:true, opacity:0.4, side:THREE.DoubleSide, depthWrite:false}));
-    frg.rotation.x = -Math.PI / 2;
-    frg.position.set(0, 0.15, 1.00);
-    frg.userData.ph = fri2 / 2;
-    frg.renderOrder = 3;
-    fallG.add(frg); fallRings.push(frg);
-  }
-  /* gotitas de la salpicadura sobre la espuma: ocho, acotadas */
-  var fallDrops = [];
-  for(var fdi = 0; fdi < 8; fdi++){
-    var fdr = new THREE.Mesh(V3.geo.sphere, fallStreakMat);
-    fdr.userData.drop = {x: -0.12 + (fdi % 4) * 0.08, off: fdi / 8,
-      dx: ((fdi % 3) - 1) * 0.05, dz: -0.03 - (fdi % 2) * 0.04};
-    fdr.renderOrder = 4;
-    fallG.add(fdr); fallDrops.push(fdr);
-  }
-  var fallWid = (typeof weatherDef === "function" && typeof S !== "undefined" && S) ? weatherDef().id : "";
-  V3.pondFall = {group:fallG, sheets:fallSheets, streaks:fallStreaks,
-    foam:fallFoam, foamMat:fallFoamMat, rings:fallRings, drops:fallDrops,
-    poolMat:fallPoolMat, level:pondFallFlow3D(fallWid), phase:0, lastT:0};
+  /* La orilla noreste del estanque queda DESPEJADA (v1.9): Diego pidió
+     que no se añada más decoración en la parte de la fuente, así que la
+     cascada de piedras con su musgo, juncos, espuma y salpicadura se ha
+     retirado. La fuente en sí sigue como siempre: roca central, chorro
+     de gotas, ondas, nenúfares y pececitos. No añadir adornos aquí. */
   /* ---- PEZ SALTARÍN del estanque: un koi que de vez en cuando salta
      en arco sobre el agua y deja su salpicadura (updatePondJump3D).
      Cuelga del grupo del estanque, oculto salvo en el salto y en los
@@ -33657,6 +33696,12 @@ function buildRoom3D(){
   townWalkBox(71, 1.9, 11, -19.15);       /* trasera, lado del pueblo */
   townWalkBox(23.7, 1.9, 36.85, 19.05);   /* sur, frente a la prolongación este */
   townWalkBox(5.7, 1.9, -23.85, 19.05);   /* sur, frente a la prolongación oeste */
+  /* paseo continuo de enfrente de la tienda: cose los tramos este y
+     oeste de la acera sur por delante de la plazoleta y la parada,
+     para que los vecinos puedan pasear de un extremo a otro sin
+     pisar la calzada (ver updateWalkers3D); queda bajo las jardineras
+     de la plazoleta, que se leen plantadas en la acera */
+  townWalkBox(46, 1.15, 2, 18.28);
   /* paso de cebra frente a la puerta: la calle principal conecta con la
      entrada y sigue hasta la plazoleta del otro lado */
   [-1.5, -0.75, 0, 0.75, 1.5].forEach(function(zx){
@@ -33667,12 +33712,31 @@ function buildRoom3D(){
      alta), jardinera con flores bajo la ventana, camino de piedra hasta
      la acera y dos arbustos flanqueando la fachada */
   var townRoofGeo = new THREE.ConeGeometry(1, 1, 4); townRoofGeo.rotateY(Math.PI / 4);
-  var townWinM = mat3(0xffeec2, 0.25, 0xa87b1e);
-  function townHouse(x, z, rotY, wallC, roofC, h){
+  /* ventanas del pueblo en 4 grupos de material casi idénticos (un
+     pelín distinto el tono cálido de cada uno, para que mat3 no los
+     funda en uno solo): cada ventana toma el siguiente grupo por
+     turno y applyDaylight3D los enciende escalonados al anochecer */
+  var townWinMs = [mat3(0xffeec2, 0.25, 0xa87b1e), mat3(0xffedba, 0.25, 0xb5852a),
+                   mat3(0xffe9b0, 0.25, 0x9c7118), mat3(0xfff0c8, 0.25, 0xc08f33)];
+  var townWinM = townWinMs[0], townWinNext = 0;
+  function nextTownWinM(){ return townWinMs[(townWinNext++) % 4]; }
+  function townHouse(x, z, rotY, wallC, roofC, h, opts){
+    opts = opts || {};
     var g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
     g.add(box3(5, h, 5.5, mat3(wallC, 0.9), 0, h / 2 - 0.2, 0));
-    var roof = new THREE.Mesh(townRoofGeo, mat3(roofC, 0.85));
-    roof.scale.set(4.1, 1.7, 4.4); roof.position.y = h - 0.2 + 0.85; roof.castShadow = true; g.add(roof);
+    if(opts.gable){
+      /* tejado a dos aguas: dos faldones que suben a la cumbrera */
+      [-1, 1].forEach(function(sd){
+        var slabG = box3(3.15, 0.12, 6.0, mat3(roofC, 0.85), sd * 1.32, h + 0.32, 0);
+        slabG.rotation.z = -sd * 0.52; g.add(slabG);
+      });
+      var ridgeG = new THREE.Mesh(V3.geo.cyl, mat3(0x6e6250, 0.9));
+      ridgeG.scale.set(0.09, 6.0, 0.09); ridgeG.rotation.x = Math.PI / 2;
+      ridgeG.position.set(0, h + 1.08, 0); g.add(ridgeG);
+    } else {
+      var roof = new THREE.Mesh(townRoofGeo, mat3(roofC, 0.85));
+      roof.scale.set(4.1, 1.7, 4.4); roof.position.y = h - 0.2 + 0.85; roof.castShadow = true; g.add(roof);
+    }
     g.add(box3(0.55, 1.1, 0.55, mat3(0x9a8f78, 0.9), 1.4, h + 0.5, -0.9));
     /* la chimenea con más detalle, sin mover su boca (el humo nace
        justo encima): dos bandas de piedra y el remate plano arriba */
@@ -33681,8 +33745,10 @@ function buildRoom3D(){
     g.add(box3(0.68, 0.09, 0.68, mat3(0x6e6250, 0.9), 1.4, h + 1.06, -0.9));
     /* el alero bajo el tejado y su cumbrera de piedra en la punta */
     g.add(box3(5.5, 0.1, 6.0, mat3(roofC, 0.85), 0, h - 0.24, 0));
-    var ridge = new THREE.Mesh(V3.geo.sphere, mat3(0x6e6250, 0.9));
-    ridge.scale.setScalar(0.14); ridge.position.set(0, h + 1.52, 0); g.add(ridge);
+    if(!opts.gable){
+      var ridge = new THREE.Mesh(V3.geo.sphere, mat3(0x6e6250, 0.9));
+      ridge.scale.setScalar(0.14); ridge.position.set(0, h + 1.52, 0); g.add(ridge);
+    }
     /* la puerta con su marco de madera y su escalón de piedra */
     g.add(box3(1.13, 1.68, 0.07, woodDarkMat3(), 0.25, 0.62, 2.76));
     g.add(box3(0.95, 1.55, 0.09, mat3(0x8a5a33, 0.8), 0.25, 0.58, 2.78));
@@ -33693,7 +33759,7 @@ function buildRoom3D(){
        color del tejado a los lados de la ventana grande */
     [[-1.55, 1.0, 0.95], [1.7, 0.85, 0.85]].forEach(function(wn){
       g.add(box3(wn[1] + 0.18, wn[2] + 0.18, 0.05, mat3(0xfdfdf8, 0.6), wn[0], h * 0.52, 2.76));
-      g.add(box3(wn[1], wn[2], 0.07, townWinM, wn[0], h * 0.52, 2.78));
+      g.add(box3(wn[1], wn[2], 0.07, nextTownWinM(), wn[0], h * 0.52, 2.78));
       g.add(box3(0.05, wn[2], 0.04, mat3(0xfdfdf8, 0.6), wn[0], h * 0.52, 2.83));
       g.add(box3(wn[1], 0.05, 0.04, mat3(0xfdfdf8, 0.6), wn[0], h * 0.52, 2.83));
     });
@@ -33703,7 +33769,7 @@ function buildRoom3D(){
     if(h > 3.05){
       [[-1.55], [1.55]].forEach(function(wn2){
         g.add(box3(1.03, 0.98, 0.05, mat3(0xfdfdf8, 0.6), wn2[0], h - 0.78, 2.76));
-        g.add(box3(0.85, 0.8, 0.07, townWinM, wn2[0], h - 0.78, 2.78));
+        g.add(box3(0.85, 0.8, 0.07, nextTownWinM(), wn2[0], h - 0.78, 2.78));
         g.add(box3(0.05, 0.8, 0.04, mat3(0xfdfdf8, 0.6), wn2[0], h - 0.78, 2.83));
         g.add(box3(0.85, 0.05, 0.04, mat3(0xfdfdf8, 0.6), wn2[0], h - 0.78, 2.83));
       });
@@ -33713,6 +33779,41 @@ function buildRoom3D(){
       var fl9 = new THREE.Mesh(V3.geo.sphere, mat3(fc, 0.6));
       fl9.scale.setScalar(0.075); fl9.position.set(-1.85 + fi9 * 0.3, h * 0.52 - 0.44, 2.86); g.add(fl9);
     });
+    if(opts.balcony && h > 3.05){
+      /* balcón de la planta alta: losa, barandilla de barrotes con su
+         pasamanos y dos macetas con flores en las esquinas */
+      var balY = h - 1.3;
+      g.add(box3(3.4, 0.09, 0.8, mat3(0xd9d0bf, 0.9), 0, balY, 3.12));
+      g.add(box3(3.4, 0.05, 0.05, metalMat3(0x3c4652), 0, balY + 0.44, 3.48));
+      [-1.68, 1.68].forEach(function(bx2){
+        g.add(box3(0.05, 0.05, 0.78, metalMat3(0x3c4652), bx2, balY + 0.44, 3.12));
+      });
+      for(var bpx = -1.6; bpx <= 1.61; bpx += 0.4){
+        g.add(box3(0.035, 0.42, 0.035, metalMat3(0x3c4652), bpx, balY + 0.22, 3.48));
+      }
+      [-1.35, 1.35].forEach(function(mpx, mpi){
+        g.add(box3(0.42, 0.24, 0.3, mat3(0xb3543f, 0.85), mpx, balY + 0.17, 3.3));
+        [0xef7aa0, 0xffc93d, 0xef6351].forEach(function(mfc, mfi){
+          var mfl = new THREE.Mesh(V3.geo.sphere, mat3(mfc, 0.6));
+          mfl.scale.setScalar(0.07);
+          mfl.position.set(mpx - 0.12 + mfi * 0.12, balY + 0.33, 3.3 + (mpi ? 0.05 : -0.03));
+          g.add(mfl);
+        });
+      });
+    }
+    if(opts.awning){
+      /* toldo a rayas sobre la puerta, inclinado hacia la calle, con
+         sus dos bracitos metálicos */
+      for(var awi = 0; awi < 4; awi++){
+        var awStripe = box3(0.44, 0.045, 0.9, mat3(awi % 2 ? 0xfff6e8 : roofC, 0.85), -0.41 + awi * 0.44, 1.66, 3.08);
+        awStripe.rotation.x = 0.45; g.add(awStripe);
+      }
+      [-0.55, 1.05].forEach(function(awx){
+        var awRod = new THREE.Mesh(V3.geo.cyl, metalMat3(0x3c4652));
+        awRod.scale.set(0.02, 0.85, 0.02); awRod.rotation.x = 1.05;
+        awRod.position.set(awx, 1.42, 3.05); g.add(awRod);
+      });
+    }
     var path = box3(1.15, 0.05, 2.4, mat3(0xcabfa8, 0.95), 0.25, -0.19, 3.9); path.castShadow = false; g.add(path);
     [-2.1, 2.15].forEach(function(bx9){
       var bush9 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), mat3(0x3d9b4f, 0.9));
@@ -33737,6 +33838,14 @@ function buildRoom3D(){
      fachada, bajitas: el frente de la tienda queda despejado */
   townHouse(-31, 23.5, Math.PI, townPal[2][0], townPal[2][1], 2.8);
   townHouse(52.5, 23.5, Math.PI, townPal[6][0], townPal[6][1], 3.0);
+  /* las dos esquinas que faltaban de la manzana (noroeste y noreste,
+     en diagonal tras el cruce de la calle lateral con la trasera):
+     casas algo más altas, mirando al cruce, con balcón de barandilla
+     y macetas, toldo a rayas sobre la puerta y tejados distintos
+     (piramidal la del oeste, a dos aguas la del este). Quedan fuera
+     de las calzadas y aceras y no tapan la tienda ni la entrada */
+  townHouse(-31.5, -24, Math.PI / 4, townPal[7][0], townPal[7][1], 3.4, {balcony:true, awning:true});
+  townHouse(53, -24, -Math.PI / 4, townPal[4][0], townPal[4][1], 3.3, {balcony:true, awning:true, gable:true});
   /* árboles del pueblo: en las franjas de césped entre las calles y la
      tienda, tras las casas del norte como fondo y junto a las esquinas
      del sur, con el mismo modelo de dos copas de la calle principal */
@@ -33810,6 +33919,77 @@ function buildRoom3D(){
   V3.statik.add(box3(2.2, 0.1, 0.45, mat3(0x8a5a33, 0.85), 11.5, 0.35, 19.95));
   var busSign = new THREE.Mesh(V3.geo.cyl, mat3(0x3c4652, 0.6)); busSign.scale.set(0.04, 2.3, 0.04); busSign.position.set(13.6, 0.95, 19.3); V3.statik.add(busSign);
   V3.statik.add(box3(0.55, 0.55, 0.06, mat3(0x4f9dd9, 0.5), 13.6, 2.2, 19.3));
+  /* la parada de autobús, terminada: cristalera trasera y lateral
+     este (el oeste queda abierto para entrar), cartel de horarios
+     en el poste este mirando a la calle y el autobús pintado en la
+     señal. Todo sobre la acera de enfrente, sin tapar el escaparate
+     ni cortar el paseo de los vecinos (z ≈ 18–18,5) */
+  var busGlassM = new THREE.MeshStandardMaterial({color:0xbfe8f5, transparent:true, opacity:0.3, roughness:0.15, metalness:0.05});
+  var busBack = box3(2.9, 1.35, 0.04, busGlassM, 11.5, 1.05, 20.3);
+  busBack.castShadow = false; V3.statik.add(busBack);
+  var busSide = box3(0.04, 1.35, 1.0, busGlassM, 12.95, 1.05, 19.8);
+  busSide.castShadow = false; V3.statik.add(busSide);
+  V3.statik.add(box3(2.95, 0.06, 0.07, metalMat3(0x3c4652), 11.5, 1.75, 20.3));
+  V3.statik.add(box3(2.95, 0.06, 0.07, metalMat3(0x3c4652), 11.5, 0.36, 20.3));
+  V3.statik.add(box3(0.52, 0.72, 0.04, mat3(0xfdfdf8, 0.6), 12.7, 1.3, 19.72));
+  V3.statik.add(box3(0.52, 0.14, 0.045, mat3(0x0e9594, 0.6), 12.7, 1.59, 19.72));
+  [1.38, 1.24, 1.1].forEach(function(ty, ti3){
+    V3.statik.add(box3(0.38 - ti3 * 0.07, 0.045, 0.045, mat3(ti3 ? 0x9fb4c0 : 0x4f9dd9, 0.6), 12.66, ty, 19.72));
+  });
+  V3.statik.add(box3(0.38, 0.22, 0.02, mat3(0xfdfdf8, 0.5), 13.6, 2.24, 19.26));
+  V3.statik.add(box3(0.3, 0.09, 0.025, mat3(0x4f9dd9, 0.5), 13.6, 2.29, 19.26));
+  [-0.11, 0.11].forEach(function(bwx){
+    var bwheel = new THREE.Mesh(V3.geo.cyl, mat3(0x33302a, 0.6));
+    bwheel.scale.set(0.045, 0.03, 0.045); bwheel.rotation.x = Math.PI / 2;
+    bwheel.position.set(13.6 + bwx, 2.11, 19.26); V3.statik.add(bwheel);
+  });
+  /* rincón urbano de la esquina sureste, sobre la acera de enfrente
+     (x 25…35 · z ≈ 19,4), lejos de la puerta, de la cola y del
+     paseo: aparcabicis de tres arcos con dos bicicletas apoyadas y
+     los tres contenedores de reciclaje de colores */
+  [26, 27, 28].forEach(function(rx){
+    [19.05, 19.65].forEach(function(rz){
+      var rpost = new THREE.Mesh(V3.geo.cyl, metalMat3(0x3c4652));
+      rpost.scale.set(0.035, 0.58, 0.035); rpost.position.set(rx, 0.36, rz);
+      rpost.castShadow = true; V3.statik.add(rpost);
+    });
+    walkerTube3D(V3.statik, rx, 0.65, 19.05, rx, 0.65, 19.65, 0.035, metalMat3(0x3c4652));
+  });
+  function townBike(x, col, lean){
+    var bike = new THREE.Group();
+    bike.position.set(x, 0.07, 19.35); bike.rotation.z = lean;
+    var frameM = mat3(col, 0.5), tireM = mat3(0x33302a, 0.7);
+    [-0.42, 0.42].forEach(function(wz){
+      var wheel = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.032, 8, 24), tireM);
+      wheel.rotation.y = Math.PI / 2; wheel.position.set(0, 0.34, wz);
+      wheel.castShadow = true; bike.add(wheel);
+      walkerTube3D(bike, 0, 0.34, wz, 0, 0.62, wz * 0.55, 0.014, metalMat3(0xb9c4cc));
+    });
+    walkerTube3D(bike, 0, 0.34, -0.42, 0, 0.78, -0.18, 0.026, frameM);
+    walkerTube3D(bike, 0, 0.78, -0.18, 0, 0.82, 0.3, 0.026, frameM);
+    walkerTube3D(bike, 0, 0.82, 0.3, 0, 0.34, 0.42, 0.026, frameM);
+    walkerTube3D(bike, 0, 0.3, -0.02, 0, 0.78, -0.18, 0.026, frameM);
+    walkerTube3D(bike, 0, 0.3, -0.02, 0, 0.82, 0.3, 0.026, frameM);
+    walkerTube3D(bike, 0, 0.3, -0.02, 0, 0.34, -0.42, 0.02, frameM);
+    bike.add(box3(0.16, 0.05, 0.26, mat3(0x5a3a26, 0.7), 0, 0.82, -0.2));
+    walkerTube3D(bike, -0.23, 0.9, 0.28, 0.23, 0.9, 0.28, 0.022, metalMat3(0xb9c4cc));
+    V3.statik.add(bike);
+  }
+  townBike(26.5, 0xef6351, 0.09);
+  townBike(27.5, 0x0e9594, -0.07);
+  [[31.6, 0x2f6fb2], [32.9, 0xf2c14e], [34.2, 0x3d9b4f]].forEach(function(rc){
+    var cont = box3(0.95, 1.05, 0.8, mat3(rc[1], 0.65), rc[0], 0.6, 19.45);
+    cont.castShadow = true; V3.statik.add(cont);
+    var lid = box3(1.0, 0.09, 0.86, mat3(rc[1], 0.55), rc[0], 1.17, 19.45);
+    lid.rotation.x = -0.14; V3.statik.add(lid);
+    V3.statik.add(box3(0.6, 0.09, 0.03, mat3(0x33302a, 0.6), rc[0], 0.96, 19.04));
+    V3.statik.add(box3(0.44, 0.3, 0.03, mat3(0xfdfdf8, 0.6), rc[0], 0.62, 19.04));
+    [-0.32, 0.32].forEach(function(cwx){
+      var cwheel = new THREE.Mesh(V3.geo.cyl, mat3(0x33302a, 0.6));
+      cwheel.scale.set(0.09, 0.06, 0.09); cwheel.rotation.z = Math.PI / 2;
+      cwheel.position.set(rc[0] + cwx, 0.09, 19.45); V3.statik.add(cwheel);
+    });
+  });
   /* dos coches de juguete aparcados en las calles nuevas, bajitos y a
      los lados: uno en la calle este y otro en la trasera */
   function townCar(x, z, rotY, col){
@@ -33835,6 +34015,145 @@ function buildRoom3D(){
     var patch = new THREE.Mesh(V3.geo.cyl, mat3(0x84c456, 1));
     patch.scale.set(gp[2], 0.04, gp[2]); patch.position.set(gp[0], -0.225, gp[1]);
     patch.castShadow = false; patch.receiveShadow = true; V3.statik.add(patch);
+  });
+
+  /* ---- EL PUEBLO CRECE (v1.9): un SEGUNDO ANILLO de avenidas y casas
+     alrededor del anillo de siempre, para que la tienda quede en medio
+     de un pueblo de verdad y no en una manzana suelta. Las avenidas
+     norte (z = −31) y sur (z = 29) y las laterales (x = −38 y x = 60)
+     se conectan con las calles existentes prolongándolas, y las casas
+     nuevas (22) quedan al otro lado de esas avenidas: ninguna tapa la
+     tienda, la puerta, la cola, el jardín ni los corrales, y el frente
+     sur central sigue libre para la cámara. Son casas LIGERAS a
+     propósito (unas 11 piezas, sin sombras, geometrías y materiales
+     compartidos de siempre): el rendimiento de la 1.8 no debe empeorar.
+     Nada de esto toca la zona de la fuente ni ninguna mecánica. ---- */
+  V3.townWinMat = townWinM; V3.townWinMats = townWinMs; /* sus ventanas se encienden escalonadas al anochecer (applyDaylight3D) */
+  /* avenidas del anillo exterior, tocándose en los bordes sin solaparse */
+  townRoadBox(102, 4.4, 11, -31);       /* avenida norte */
+  townRoadBox(98, 4.4, 11, 29);         /* avenida sur */
+  townRoadBox(4.4, 55.6, -38, -1);      /* avenida oeste */
+  townRoadBox(4.4, 55.6, 60, -1);       /* avenida este */
+  /* prolongaciones que cosen el anillo de siempre con el nuevo */
+  [-38 + 6.75, 60 - 6.75].forEach(function(ex){
+    townRoadBox(9.1, 4.4, ex, 15.5);    /* calle principal hasta las avenidas */
+    townRoadBox(9.1, 4.4, ex, -16);     /* calle trasera hasta las avenidas */
+  });
+  [-24.5, 46.5].forEach(function(sx){
+    townRoadBox(4.4, 10.6, sx, -23.5);  /* calle lateral hacia la avenida norte */
+    townRoadBox(4.4, 9.1, sx, 22.25);   /* calle lateral hacia la avenida sur */
+  });
+  /* marcas viales de las avenidas */
+  for(var avx = -34; avx <= 56; avx += 9){ townDashH(avx, -31); townDashH(avx, 29); }
+  for(var avz = -24; avz <= 24; avz += 9){ townDashV(-38, avz); townDashV(60, avz); }
+  /* pasos de cebra: frente a la plazoleta, en la avenida norte y
+     cruzando la avenida oeste a la altura de la calle principal */
+  [-1.5, -0.75, 0, 0.75, 1.5].forEach(function(zx2){
+    var zb2 = box3(0.55, 0.05, 3.9, townLaneM, zx2, 0.02, 29); zb2.castShadow = false; V3.statik.add(zb2);
+    var zb3 = box3(0.55, 0.05, 3.9, townLaneM, 11 + zx2, 0.02, -31); zb3.castShadow = false; V3.statik.add(zb3);
+    var zb4 = box3(3.9, 0.05, 0.55, townLaneM, -38, 0.02, 15.5 + zx2); zb4.castShadow = false; V3.statik.add(zb4);
+  });
+  /* aceras de las avenidas, por tramos para no cruzar las calles */
+  townWalkBox(93.6, 1.9, 11, -27.7);    /* norte, lado de la tienda */
+  townWalkBox(93.6, 1.6, 11, -34.0);    /* norte, lado de las casas */
+  townWalkBox(71, 1.9, 10.5, 25.85);    /* sur, lado de la plazoleta */
+  townWalkBox(23, 1.9, -24.5, 32.15);   /* sur, frente a las casas del suroeste */
+  townWalkBox(23, 1.9, 46.5, 32.15);    /* sur, frente a las casas del sureste */
+  [[-28.8, -18.2], [-13.8, 13.3], [17.7, 26.8]].forEach(function(seg){
+    var segC = (seg[0] + seg[1]) / 2, segL = seg[1] - seg[0];
+    townWalkBox(1.9, segL, -34.85, segC);  /* oeste, lado de la tienda */
+    townWalkBox(1.9, segL, -41.15, segC);  /* oeste, lado de las casas */
+    townWalkBox(1.9, segL, 56.85, segC);   /* este, lado de la tienda */
+    townWalkBox(1.9, segL, 63.15, segC);   /* este, lado de las casas */
+  });
+  /* casas del anillo exterior: cuerpo, tejado (piramidal o a dos aguas
+     con la cumbrera arriba, alternando), chimenea, puerta de color,
+     ventanas cálidas, seto y caminito. Sin sombras: están lejos */
+  var farDoorCols = [0x0e9594, 0xe2543e, 0x8a5a33, 0x4f9dd9, 0x7c5cd6];
+  function townHouseFar(x, z, rotY, wallC, roofC, h, seed){
+    var g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY;
+    function fb(w, hh, d, mat, fx, fy, fz){
+      var m = box3(w, hh, d, mat, fx, fy, fz);
+      m.castShadow = false; m.receiveShadow = false; g.add(m); return m;
+    }
+    fb(5, h, 5.5, mat3(wallC, 0.9), 0, h / 2 - 0.2, 0);
+    fb(5.5, 0.1, 6.0, mat3(roofC, 0.85), 0, h - 0.24, 0); /* alero */
+    if(seed % 2){
+      /* tejado a dos aguas: dos faldones que suben a la cumbrera */
+      [-1, 1].forEach(function(sd){
+        var slab = fb(3.15, 0.12, 6.0, mat3(roofC, 0.85), sd * 1.32, h + 0.52, 0);
+        slab.rotation.z = -sd * 0.52;
+      });
+      var ridgeC = new THREE.Mesh(V3.geo.cyl, mat3(0x6e6250, 0.9));
+      ridgeC.scale.set(0.09, 6.0, 0.09); ridgeC.rotation.x = Math.PI / 2;
+      ridgeC.position.set(0, h + 1.28, 0); g.add(ridgeC);
+    } else {
+      var roofF = new THREE.Mesh(townRoofGeo, mat3(roofC, 0.85));
+      roofF.scale.set(4.1, 1.7, 4.4); roofF.position.y = h + 0.65; g.add(roofF);
+    }
+    fb(0.5, 1.0, 0.5, mat3(0x9a8f78, 0.9), 1.4, h + 0.45, -0.9); /* chimenea */
+    fb(0.95, 1.55, 0.09, mat3(farDoorCols[seed % farDoorCols.length], 0.7), 0.25, 0.58, 2.78);
+    [-1.55, 1.7].forEach(function(wx2){
+      fb(0.85, 0.85, 0.07, nextTownWinM(), wx2, h * 0.52, 2.78);
+    });
+    if(h > 3.05) fb(2.6, 0.7, 0.07, nextTownWinM(), 0, h - 0.78, 2.78); /* planta alta */
+    fb(1.9, 0.45, 0.5, mat3(0x3d9b4f, 0.95), -1.6, 0.05, 2.95);  /* seto */
+    fb(1.6, 0.45, 0.5, mat3(0x57ab5e, 0.95), 1.85, 0.05, 2.95);
+    var pathF = fb(1.1, 0.05, 2.2, mat3(0xcabfa8, 0.95), 0.25, -0.19, 3.9);
+    pathF.receiveShadow = true;
+    V3.statik.add(g);
+  }
+  var farPal = [[0xfdf3d8, 0xe2703a], [0xd8ecf7, 0x4f9dd9], [0xf6d8e0, 0xd94f70], [0xe6f2d8, 0x3d9b4f],
+                [0xfff6e8, 0x0e9594], [0xffe9c9, 0xb3543f], [0xf3e6ff, 0x7c5cd6], [0xfde8d8, 0x9b6dd6],
+                [0xe8f6f3, 0x2a9d8f], [0xfff1d6, 0xd97b29]];
+  var farSeed = 0;
+  function farRow(list, fixed, rotY, horizontal){
+    list.forEach(function(hp){
+      var pal2 = farPal[farSeed % farPal.length];
+      if(horizontal) townHouseFar(hp[0], fixed, rotY, pal2[0], pal2[1], hp[1], farSeed);
+      else townHouseFar(fixed, hp[0], rotY, pal2[0], pal2[1], hp[1], farSeed);
+      farSeed++;
+    });
+  }
+  /* segunda fila al norte, tras la avenida norte, mirando a la tienda */
+  farRow([[-30, 3.1], [-19, 2.8], [-8, 3.4], [3, 2.9], [14, 3.3], [25, 2.7], [36, 3.2], [47, 3.0]], -37.2, 0, true);
+  /* columna exterior al oeste, mirando al este */
+  farRow([[-24, 3.0], [-13, 3.3], [-2, 2.8], [9, 3.2], [20, 2.9]], -45.2, Math.PI / 2, false);
+  /* columna exterior al este, mirando al oeste */
+  farRow([[-24, 3.2], [-13, 2.9], [-2, 3.4], [9, 2.8], [20, 3.1]], 67.2, -Math.PI / 2, false);
+  /* esquinas del sur, bajitas y fuera del frente de la tienda */
+  farRow([[-30, 2.8], [-19, 3.0]], 35.7, Math.PI, true);
+  farRow([[41, 2.9], [52, 2.8]], 35.7, Math.PI, true);
+  /* farolas de las avenidas (sin luces reales nuevas: el globo es el
+     material compartido de siempre y brilla al anochecer) */
+  [[-20, -27.7], [2, -27.7], [24, -27.7], [46, -27.7],
+   [-34.9, -22], [-34.9, 22], [56.9, -22], [56.9, 22],
+   [-14, 25.8], [36, 25.8]].forEach(function(lp){ townLamp(lp[0], lp[1], false); });
+  /* árboles de avenida y coches aparcados en las calles nuevas */
+  [[-28, -27.6, 1], [16, -27.6, 1.1], [38, -27.6, 0.95], [58, -27.6, 1],
+   [-34.9, -6, 1], [56.9, 4, 1], [-20, 25.7, 0.9], [24, 25.7, 1]].forEach(function(tp2){
+    townTree(tp2[0], tp2[1], tp2[2]);
+  });
+  townCar(-14, -29.9, Math.PI / 2, 0x3dbb6b);
+  townCar(30, 30.1, Math.PI / 2, 0xf2c14e);
+  townCar(-39.1, -4, 0, 0x9b7ede);
+  townCar(61.1, 12, 0, 0x0e9594);
+  /* señales sencillas en las esquinas, bancos y papeleras de avenida */
+  [[-35.2, -27.2, 0x4f9dd9], [57.2, -27.2, 0xef6351], [-35.2, 25.2, 0x3dbb6b], [57.2, 25.2, 0xf2c14e]].forEach(function(sg){
+    var spost2 = new THREE.Mesh(V3.geo.cyl, mat3(0x3c4652, 0.6));
+    spost2.scale.set(0.04, 2.0, 0.04); spost2.position.set(sg[0], 0.85, sg[1]); V3.statik.add(spost2);
+    V3.statik.add(box3(0.62, 0.42, 0.06, mat3(sg[2], 0.55), sg[0], 1.85, sg[1]));
+  });
+  [[6, -27.7], [-6, 25.85]].forEach(function(bp2){
+    V3.statik.add(box3(1.8, 0.07, 0.44, woodDarkMat3(), bp2[0], 0.35, bp2[1]));
+    V3.statik.add(box3(1.8, 0.34, 0.06, woodDarkMat3(), bp2[0], 0.62, bp2[1] - 0.24));
+    [-0.72, 0.72].forEach(function(bl3){
+      V3.statik.add(box3(0.08, 0.34, 0.4, metalMat3(0x3c4652), bp2[0] + bl3, 0.17, bp2[1]));
+    });
+  });
+  [[8.2, -27.6], [-8.2, 25.8]].forEach(function(bn2){
+    var bin2 = new THREE.Mesh(V3.geo.cyl, mat3(0x3d9b4f, 0.7));
+    bin2.scale.set(0.26, 0.62, 0.26); bin2.position.set(bn2[0], 0.05, bn2[1]); V3.statik.add(bin2);
   });
   /* escaparate delantero bajo, maceteros de la entrada y felpudo: el
      escaparate corre por TODO el frente, también por el salón este */
@@ -36535,7 +36854,6 @@ function animate3DFrame(){
   try{ updateLeashRack3D(reduce); }catch(e){} /* perchero de correas de la puerta: balanceo muy suave, cada correa a su ritmo, quietas con movimiento reducido */
   try{ updateCurtains3D(reduce); }catch(e){} /* cortinas de lino de las ventanas del fondo: brisa suave, más con viento, apenas con lluvia y quietas con movimiento reducido */
   try{ updatePondJump3D(reduce); }catch(e){} /* pez saltarín del estanque: un koi salta en arco de vez en cuando y deja su salpicadura, solo de día y sin lluvia */
-  try{ updatePondFall3D(reduce); }catch(e){} /* cascada de piedras del estanque: lámina fina con espuma en la orilla noreste, caudal según el clima y pose fija con movimiento reducido */
   try{ updateSprinkler3D(reduce); }catch(e){} /* aspersor del jardín: riega las mañanas soleadas barriendo su arco, apagado el resto del día y con lluvia o tormenta */
   try{ updateHammock3D(reduce); }catch(e){} /* hamaca del jardín: se mece suave con la brisa, más con viento, apenas con lluvia o tormenta, quieta con movimiento reducido */
   try{ updateTireSwing3D(reduce); }catch(e){} /* columpio de neumático del árbol: brisa suave, más amplio con viento, apenas con lluvia, quieto con tormenta o movimiento reducido */
@@ -36564,6 +36882,7 @@ function animate3DFrame(){
   try{ updateBalloon3D(reduce); }catch(e){} /* globo aerostático lejano: cruza el cielo tras los tejados de día, fuera con lluvia o tormenta */
   try{ updateKite3D(reduce); }catch(e){} /* cometa de colores: se balancea alta sobre los tejados tras la tienda, con más brío si hace viento, fuera con lluvia o tormenta */
   try{ updatePigeons3D(reduce); }catch(e){} /* palomas de la acera: pasean, picotean y dan saltitos a los lados del porche, resguardadas con lluvia o tormenta */
+  try{ updateWalkers3D(reduce); }catch(e){} /* vecinos paseando por la acera de enfrente: perrito con correa, bolsas y carrito, resguardados con lluvia o tormenta y quietos con movimiento reducido */
   try{ updatePawPath3D(reduce); }catch(e){} /* caminito de huellitas: pintura plana de día y brillo cálido muy suave al anochecer, con un pulso lento hacia la puerta */
   try{ updateGuideArrows3D(reduce); }catch(e){} /* flechas guía del suelo: tenues en reposo y pulso suave solo en el camino cuya zona tiene cola; fijo con movimiento reducido */
   try{ updatePuddles3D(reduce); }catch(e){} /* charcos de lluvia: aparecen poco a poco en la acera y el jardín cuando llueve, ondulan con las gotas y se secan despacio; pose fija con movimiento reducido */
