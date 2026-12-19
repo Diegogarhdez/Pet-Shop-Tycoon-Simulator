@@ -3,6 +3,30 @@
 Todas las versiones públicas de Patitas & Co. El juego está en beta (0.x);
 la 1.0.0 será el lanzamiento final. Cada versión lleva su APK de descarga.
 
+## [0.3.0] — 2026-12-18 · Modelos detallados, limpieza visual y consentimiento europeo
+
+Tercera beta pública. Corresponde al juego vivo del 2026-12-18 (APK interna
+2.0).
+
+**Descarga APK (interna 2.0):**
+https://drive.google.com/file/d/1oKlx8aoPP_jGHcAn-67XTM7syZfVJBhS/view?usp=drivesdk
+
+Instálala encima de la anterior, sin desinstalar, para conservar tu partida.
+
+### Novedades
+
+- **Modelos mucho más detallados**: mascotas, personas y mobiliario con formas
+  esculpidas, ojos, texturas y materiales cuidados.
+- **Juego visual, no de texto**: retirados paneles de análisis, asesor de
+  precios, previsiones y elecciones de texto que estorbaban a la tienda; la
+  acción se ve y se juega en la tienda 3D.
+- **Vida en la tienda**: suciedad y limpieza visibles, stock en corrales,
+  celebraciones de venta y subida de nivel, clientes VIP, cierre a las 21:00
+  visible y mascotas que salen con su cliente.
+- **Consentimiento europeo (UMP)** antes de inicializar o pedir anuncios, con
+  «Opciones de privacidad» en el juego y política de privacidad pública:
+  https://diegogarhdez.github.io/patitas-co/privacidad/
+
 ## [0.2.0] — 2026-12-12 · Cierre sin clientes nuevos y pueblo más grande
 
 Segunda beta pública. Corresponde al juego vivo del 2026-12-12 (APK interna
